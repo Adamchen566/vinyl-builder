@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- 这个页面不联网：下面这条策略让浏览器直接拦掉一切对外请求 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="黑胶装盘台：把喜欢的歌听一遍、打分，排进一张定制黑胶的 A/B 面。单个 HTML 文件，离线可用。">
+<title>黑胶装盘台</title>
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>黑胶装盘台</h1>
+    <div class="sub" id="subline"></div>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn" id="folderBtn">📁 连接本地音乐</button>
+  <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+  <button class="btn" id="importBtn">导入歌单</button>
+  <label class="ctl">规格 <select id="presetSel"></select></label>
+  <label class="ctl">每面 <input type="number" id="limitInp" min="1" max="120" step="0.5" inputmode="decimal"> 分钟</label>
+  <label class="ctl">歌间 <input type="number" id="gapInp" min="0" max="10" step="1" inputmode="numeric"> 秒</label>
+  <button class="btn" id="exportAll" title="把所有排好的唱片的曲目单一起导出">导出全部</button>
+  <button class="btn" id="backupBtn" title="把歌单、听歌记录、评分和唱片存成一个文件">备份</button>
+  <button class="btn" id="restoreBtn" title="从备份文件恢复">恢复</button>
+  <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+  <button class="btn" id="helpBtn" aria-controls="help">说明</button>
+</header>
+
+<div class="help demo" id="demoBar" hidden>
+  <div><b>正在看示例</b>　歌手和歌都是虚构的，播放的是一段合成的提示音。看完点右边的按钮，再换成你自己的歌。</div>
+  <button class="btn" id="demoClear">清除示例数据</button>
+</div>
+
+<div class="help" id="help">
+  <div>
+    <b>怎么用</b>
+    <ol>
+      <li>点「📁 连接本地音乐」选你放歌的文件夹：里面一位歌手一个文件夹（再按专辑分），或者直接放「歌手 - 歌名.mp3」这样的文件，都认得。没有本地文件的，点「导入歌单」贴一份歌单进来。</li>
+      <li>左边选歌手，中间点 ▶ 听歌。在这里播放满 <b>95%</b> 自动标记“已听完”；在别处听的，听完点「✓ 我听完了」。</li>
+      <li>听完才能打星、才能装盘。右边是这位歌手的唱片：拖动排序、换面，也可以点「按评分自动装盘」。</li>
+      <li>哪一面超过上限会变红并写明超了多久。排好后点「复制歌单」，直接发给定制商家。顶栏可以换规格（黑胶、磁带、CD）和每面时长。</li>
+    </ol>
+    <p class="note">听歌记录、评分和唱片只存在这个浏览器里，页面不联网。换电脑或清浏览器数据之前，先点「备份」。黑胶装盘台 v__VERSION__<br>
+      <button class="link" id="forgetBtn">忘记已连接的文件夹</button><button class="link" id="resetBtn">清空所有数据…</button></p>
+  </div>
+  <button class="x" id="helpX" aria-label="关闭说明">✕</button>
+</div>
+
+<section class="card welcome" id="welcome" hidden>
+  <h2>把喜欢的歌，装进一张自己的唱片</h2>
+  <p class="lead">选一位歌手，把歌完整听一遍、打分，再排进 A、B 两面。每面多长、超没超时一眼看得到，排好的曲目单可以直接发给定制商家。</p>
+  <div class="welcome-act">
+    <button class="btn primary" id="wFolder">📁 连接本地音乐文件夹</button>
+    <button class="btn" id="wImport">导入歌单</button>
+    <button class="btn" id="wDemo">先看示例</button>
+  </div>
+  <ul class="welcome-list">
+    <li><b>连接本地音乐</b>：选你放歌的文件夹，歌手、专辑、时长和歌词都从文件里读，歌直接在这里放。</li>
+    <li><b>导入歌单</b>：没有本地文件也行。贴一份「歌名 - 歌手」清单，或者选一个 JSON / CSV 文件，在别处听完回来打勾。</li>
+    <li><b>先看示例</b>：用几位虚构歌手的歌把流程走一遍，随时可以清掉。</li>
+  </ul>
+  <p class="note">🔒 文件只在你的电脑上读取，不会上传；听歌记录存在这个浏览器里。这个页面不发任何网络请求。</p>
+</section>
+
+<main id="main" hidden>
+  <nav class="card" id="side"></nav>
+  <section class="card" id="songs"></section>
+  <aside class="card" id="rec"></aside>
+</main>
+
+<section id="lyr" class="lyr" hidden aria-label="歌词">
+  <div class="lyr-hd">
+    <div style="min-width:0;flex:1">
+      <div class="lyr-title" id="lyrTitle">歌词</div>
+      <div class="lyr-src" id="lyrSrc"></div>
+    </div>
+    <div class="lyr-off" title="歌词比歌声慢就点 +，快就点 −（每首单独记住）">
+      <button class="btn sm" id="offMinus" aria-label="歌词延后 0.5 秒">−0.5</button>
+      <button class="btn sm" id="offReset" aria-label="偏移归零"><span id="offVal">0.0s</span></button>
+      <button class="btn sm" id="offPlus" aria-label="歌词提前 0.5 秒">+0.5</button>
+    </div>
+    <button class="x" id="lyrClose" aria-label="关闭歌词">✕</button>
+  </div>
+  <div class="lyr-body" id="lyrBody"></div>
+</section>
+<div id="player">
+  <img id="pImg" alt="">
+  <div style="min-width:0">
+    <div class="pt" id="pTitle">还没开始听</div>
+    <div class="pm" id="pMeta">在中间列表点 ▶ 开始</div>
+    <div class="seek"><span id="tCur">0:00</span><input type="range" id="seek" min="0" max="1000" step="1" value="0" disabled aria-label="播放进度"><span id="tDur">0:00</span></div>
+    <div class="lprog" title="绿色＝已听进度（拖动跳过的部分不算）"><i id="pProg" style="width:0"></i></div>
+  </div>
+  <div class="pc" id="pCtl"></div>
+  <div class="vol" id="vol" title="音量（↑ ↓ 键微调）">
+    <button class="btn lbtn" id="lyrBtn" aria-pressed="false" title="歌词（L 键）">🎤 歌词</button>
+    <button class="vbtn" id="muteBtn" aria-label="静音">🔊</button>
+    <input type="range" id="volRange" min="0" max="100" step="1" aria-label="音量">
+    <span class="vnum" id="volNum">80%</span>
+  </div>
+</div>
+<audio id="audio" preload="none"></audio>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="dlg">
+  <h3 id="dlgTitle" style="margin-top:0">歌单</h3>
+  <textarea id="dlgText" readonly></textarea>
+  <div class="dlg-act">
+    <button class="btn" id="dlgClose">关闭</button>
+    <button class="btn" id="dlgDl">下载 .txt</button>
+    <button class="btn primary" id="dlgCopy">复制</button>
+  </div>
+</dialog>
+
+<dialog id="askDlg">
+  <h3 id="askTitle" style="margin:0"></h3>
+  <p id="askText"></p>
+  <div class="dlg-act">
+    <button class="btn" id="askNo"></button>
+    <button class="btn primary" id="askYes"></button>
+  </div>
+</dialog>
+
+<dialog id="impDlg">
+  <h3 style="margin:0">导入歌单</h3>
+  <p>每行一首，用「 - 」隔开，专辑和时长可以不写；带表头的表格也行。也可以直接选一个文件（JSON、CSV 或文本）。</p>
+  <div class="seg" role="radiogroup" aria-label="每行的顺序">
+    <span>每行的顺序</span>
+    <button class="chip on" data-order="title-artist" role="radio" aria-checked="true">歌名 - 歌手</button>
+    <button class="chip" data-order="artist-title" role="radio" aria-checked="false">歌手 - 歌名</button>
+  </div>
+  <textarea id="impText" spellcheck="false" aria-label="歌单内容" placeholder="晚班地铁 - 雾港三重奏 - 潮汐表 - 4:12&#10;便利店的灯 - 雾港三重奏&#10;……"></textarea>
+  <div class="imp-row">
+    <label class="ctl">歌单名 <input type="text" id="impName" maxlength="40" placeholder="我的歌单"></label>
+    <button class="btn" id="impFile">选择文件…</button>
+    <input type="file" id="impFileInput" accept=".json,.csv,.tsv,.txt,.js,application/json,text/plain,text/csv" hidden>
+    <button class="link" id="impRemove" hidden></button>
+  </div>
+  <div class="imp-stat" id="impStat" aria-live="polite"></div>
+  <div class="dlg-act">
+    <button class="btn" id="impCancel">不导入</button>
+    <button class="btn primary" id="impOk" disabled>导入</button>
+  </div>
+</dialog>
+
+<script>
+/*JS*/
+</script>
+</body>
+</html>

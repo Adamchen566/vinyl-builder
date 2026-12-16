@@ -1,0 +1,8 @@
+# 自用版原件：含个人歌单数据和本机路径，永不入库
+_personal/
+
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.claude/

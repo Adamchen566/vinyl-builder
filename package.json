@@ -1,0 +1,16 @@
+{
+  "name": "vinyl-builder",
+  "version": "1.0.0",
+  "description": "黑胶装盘台：把喜欢的歌听一遍、打分，排进一张定制黑胶的 A/B 面。单个 HTML 文件，离线可用。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --dev",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

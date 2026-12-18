@@ -4,7 +4,9 @@
 
 单个 HTML 文件，双击就能用。不用安装，不联网，音乐文件不离开你的电脑。
 
-*A single-file, offline web tool for planning a custom vinyl record (or cassette / CD): listen to each song in full, rate it, fit your favourites into side A and side B within the time limit, then export the track list. The interface is in Chinese.*
+**在线版：<https://jiashao.tech/vinyl/>**（用 Chrome 或 Edge 打开）
+
+*A single-file, offline web tool for planning a custom vinyl record (or cassette / CD): listen to each song in full, rate it, fit your favourites into side A and side B within the time limit, then export the track list. The interface is in Chinese. Try it online: <https://jiashao.tech/vinyl/>*
 
 ![黑胶装盘台界面：左边选歌手，中间听歌打分，右边是排好的 A、B 两面](docs/screenshot.png)
 
@@ -20,9 +22,14 @@
 
 ## 马上试试
 
+用 Chrome 或 Edge 打开 **<https://jiashao.tech/vinyl/>**，点「先看示例」。示例里的歌手和歌都是虚构的，播放的是一段合成提示音，可以把整个流程走一遍，随时清掉。
+
+在线版和单文件版是同一个文件。打开时只下载这一个页面，之后不再发任何网络请求，音乐文件照样只在你的电脑上读取。
+
+想离线用，或者想自己留一份：
+
 1. 到 [Releases](../../releases) 下载 `vinyl-builder.html`，或者按下面「[开发](#开发)」自己构建一份。
 2. 用 Chrome 或 Edge 打开这个文件。
-3. 点「先看示例」。示例里的歌手和歌都是虚构的，播放的是一段合成提示音，可以把整个流程走一遍，随时清掉。
 
 ## 怎么用
 
@@ -151,6 +158,7 @@ B 面（16:37）
 - 歌单、听歌记录、评分和排好的唱片只存在**当前这个浏览器**里。
 - 页面用内容安全策略禁止了一切网络请求，没有账号，没有统计，没有后台服务。
 - 换电脑、换浏览器或者清浏览器数据之前，先点「备份」存成一个 JSON 文件，到新地方点「恢复」。
+- 在线版和下载到本地的文件各存各的，互不相通。要从一边搬到另一边，同样用「备份」和「恢复」。
 - 没有本地文件的歌，页面只给一个去网易云搜索的链接，点了才会打开新页面。
 
 ## 浏览器

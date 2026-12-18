@@ -4,9 +4,9 @@
 
 单个 HTML 文件，双击就能用。不用安装，不联网，音乐文件不离开你的电脑。
 
-**在线版：<https://jiashao.tech/vinyl/>**（用 Chrome 或 Edge 打开）
+**在线版：<https://vinyl.jiashao.tech/>**（用 Chrome 或 Edge 打开）
 
-*A single-file, offline web tool for planning a custom vinyl record (or cassette / CD): listen to each song in full, rate it, fit your favourites into side A and side B within the time limit, then export the track list. The interface is in Chinese. Try it online: <https://jiashao.tech/vinyl/>*
+*A single-file, offline web tool for planning a custom vinyl record (or cassette / CD): listen to each song in full, rate it, fit your favourites into side A and side B within the time limit, then export the track list. The interface is in Chinese. Try it online: <https://vinyl.jiashao.tech/>*
 
 ![黑胶装盘台界面：左边选歌手，中间听歌打分，右边是排好的 A、B 两面](docs/screenshot.png)
 
@@ -22,7 +22,7 @@
 
 ## 马上试试
 
-用 Chrome 或 Edge 打开 **<https://jiashao.tech/vinyl/>**，点「先看示例」。示例里的歌手和歌都是虚构的，播放的是一段合成提示音，可以把整个流程走一遍，随时清掉。
+用 Chrome 或 Edge 打开 **<https://vinyl.jiashao.tech/>**，点「先看示例」。示例里的歌手和歌都是虚构的，播放的是一段合成提示音，可以把整个流程走一遍，随时清掉。
 
 在线版和单文件版是同一个文件。打开时只下载这一个页面，之后不再发任何网络请求，音乐文件照样只在你的电脑上读取。
 

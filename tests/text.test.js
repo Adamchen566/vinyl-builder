@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nz, stripNo, stripJunk, stripVer, splitDash, hashId, fmt, esc } from '../src/core/text.js';
+import { nz, stripNo, stripNoStrong, stripTrackNo, hasNo, stripJunk, stripVer, splitDash, hashId, fmt, esc } from '../src/core/text.js';
 
 test('nz：全半角、大小写、空格标点、繁简都抹平', () => {
   assert.equal(nz('  Hello,  World! '), 'helloworld');
@@ -67,4 +67,30 @@ test('fmt：秒变成 分:秒', () => {
 
 test('esc：HTML 转义', () => {
   assert.equal(esc(`<b a="1">Tom & 'Jerry'</b>`), '&lt;b a=&quot;1&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/b&gt;');
+});
+
+test('stripNoStrong：只去掉肯定是曲目号的写法', () => {
+  assert.equal(stripNoStrong('08. 晴天'), '晴天');
+  assert.equal(stripNoStrong('07 爱在西元前'), '爱在西元前');
+  assert.equal(stripNoStrong('[2]04_夜曲'), '夜曲');
+  assert.equal(stripNoStrong('7 Years'), '7 Years');
+  assert.equal(stripNoStrong('21 Guns'), '21 Guns');
+  assert.equal(stripNoStrong('99 Luftballons'), '99 Luftballons');
+});
+
+test('stripTrackNo：文件夹里都带曲目号时才去掉「12 」，碟号加曲目号一起去掉', () => {
+  assert.equal(stripTrackNo('12 简单爱', true), '简单爱');
+  assert.equal(stripTrackNo('12 简单爱', false), '12 简单爱');
+  assert.equal(stripTrackNo('1-01 我会想念你', true), '我会想念你');
+  assert.equal(stripTrackNo('2-10 认输', true), '认输');
+  assert.equal(stripTrackNo('1-01 我会想念你', false), '我会想念你');
+  assert.equal(stripTrackNo('09 - 龙卷风', false), '龙卷风');
+  assert.ok(hasNo('12 简单爱') && hasNo('03.发如雪') && !hasNo('2002年的第一场雪') && !hasNo('晴天'));
+});
+
+test('stripJunk：名字很长也不会卡住', () => {
+  const t = Date.now();
+  assert.equal(stripJunk('a' + ' '.repeat(100000) + 'b'), 'a' + ' '.repeat(100000) + 'b');
+  assert.equal(stripJunk('歌名 _-_ hi-res'), '歌名');
+  assert.ok(Date.now() - t < 500);
 });

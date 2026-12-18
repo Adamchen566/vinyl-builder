@@ -3,6 +3,9 @@
 
 export async function readSlice(file, a, b) { return new Uint8Array(await file.slice(a, b).arrayBuffer()); }
 
+// 标签最多读这么大：带封面图的标签有几 MB，再大的多半是坏文件
+const MAX_TAG = 24 << 20;
+
 /** 字节 → 文字：认 UTF-16 的 BOM；UTF-8 解不出来时按 GBK 试一次。 */
 export function decodeText(bytes) {
   if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
@@ -26,12 +29,14 @@ export async function flacInfo(file) {
       const total = (d[13] & 0x0f) * 2 ** 32 + ((d[14] << 24) >>> 0) + (d[15] << 16) + (d[16] << 8) + d[17];
       if (sr) dur = total / sr;
     } else if (type === 4 && len < 4 << 20) {
-      const d = await readSlice(file, pos + 4, pos + 4 + len), v = new DataView(d.buffer, d.byteOffset, d.byteLength), dec = new TextDecoder('utf-8');
-      let p = 4 + v.getUint32(0, true); const n = v.getUint32(p, true); p += 4;
-      for (let i = 0; i < n && p + 4 <= d.length; i++) {
-        const l = v.getUint32(p, true), c = dec.decode(d.subarray(p + 4, p + 4 + Math.min(l, 64))); p += 4 + l;
-        const mm = c.match(/^date=((?:19|20)\d\d)/i); if (mm) year = +mm[1];
-      }
+      try {
+        const d = await readSlice(file, pos + 4, pos + 4 + len), v = new DataView(d.buffer, d.byteOffset, d.byteLength), dec = new TextDecoder('utf-8');
+        let p = 4 + v.getUint32(0, true); const n = v.getUint32(p, true); p += 4;
+        for (let i = 0; i < n && p + 4 <= d.length; i++) {
+          const l = v.getUint32(p, true), c = dec.decode(d.subarray(p + 4, p + 4 + Math.min(l, 64))); p += 4 + l;
+          const mm = c.match(/^date=((?:19|20)\d\d)/i); if (mm) year = +mm[1];
+        }
+      } catch (e) {}   // 标签写坏了、文件被截断：年份不要了，时长照用
     }
     pos += 4 + len;
     if (last) break;
@@ -54,17 +59,19 @@ export async function flacLyrics(file) {
     const last = h[0] & 0x80, type = h[0] & 0x7f, len = (h[1] << 16) | (h[2] << 8) | h[3];
     pos += 4;
     if (type === 4) {
-      const d = await readSlice(file, pos, pos + len), v = new DataView(d.buffer, d.byteOffset, d.byteLength), dec = new TextDecoder('utf-8');
-      let p = 0; p += 4 + v.getUint32(p, true);
-      const n = v.getUint32(p, true); p += 4;
       const got = {};
-      for (let k = 0; k < n && p + 4 <= d.length; k++) {
-        const l = v.getUint32(p, true); p += 4;
-        const s = dec.decode(d.subarray(p, p + l)); p += l;
-        const eq = s.indexOf('='); if (eq < 0) continue;
-        const key = s.slice(0, eq).toUpperCase(), val = s.slice(eq + 1);
-        if (LYRIC_KEYS.includes(key) && val.trim() && !got[key]) got[key] = val;
-      }
+      try {
+        const d = await readSlice(file, pos, pos + len), v = new DataView(d.buffer, d.byteOffset, d.byteLength), dec = new TextDecoder('utf-8');
+        let p = 0; p += 4 + v.getUint32(p, true);
+        const n = v.getUint32(p, true); p += 4;
+        for (let k = 0; k < n && p + 4 <= d.length; k++) {
+          const l = v.getUint32(p, true); p += 4;
+          const s = dec.decode(d.subarray(p, p + l)); p += l;
+          const eq = s.indexOf('='); if (eq < 0) continue;
+          const key = s.slice(0, eq).toUpperCase(), val = s.slice(eq + 1);
+          if (LYRIC_KEYS.includes(key) && val.trim() && !got[key]) got[key] = val;
+        }
+      } catch (e) {}   // 标签写坏了、文件被截断：读到哪算哪
       for (const k of LYRIC_KEYS) if (got[k]) return got[k];
       return null;
     }
@@ -81,9 +88,17 @@ function splitId3Text(enc, rest) {
   while (i < rest.length && rest[i] !== 0) i++;
   return [rest.subarray(0, i), rest.subarray(i + 1)];
 }
+// 标签声明是 Latin-1、里面装的却是 GBK 或 UTF-8 的中文（老的转码工具常这么写）：
+// 字母里有三成以上是高位字节，就不是西文，按中文解
+function latin1OrCjk(tb) {
+  let high = 0, ascii = 0;
+  for (const b of tb) { if (b >= 0x80) high++; else if ((b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)) ascii++; }
+  if (high && high / (high + ascii) > 0.3) { const t = decodeText(tb); if (!t.includes('\uFFFD')) return t; }
+  return new TextDecoder('latin1').decode(tb);
+}
 function id3Text(enc, tb) {
   let t;
-  if (enc === 0) t = new TextDecoder('latin1').decode(tb);
+  if (enc === 0) t = latin1OrCjk(tb);
   else if (enc === 3) t = new TextDecoder('utf-8').decode(tb);
   else t = decodeText(tb.length >= 2 && (tb[0] === 0xFF || tb[0] === 0xFE) ? tb : (enc === 2 ? Uint8Array.from([0xFE, 0xFF, ...tb]) : Uint8Array.from([0xFF, 0xFE, ...tb])));
   return t.replace(/\0+$/, '');
@@ -97,8 +112,19 @@ export async function id3Lyrics(file) {
   const head = await readSlice(file, 0, 10);
   if (!(head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33)) return null;
   const ver = head[3], size = (head[6] << 21) | (head[7] << 14) | (head[8] << 7) | head[9];
-  const d = await readSlice(file, 10, 10 + size);
+  const d = await readSlice(file, 10, 10 + Math.min(size, MAX_TAG));
   let p = 0, custom = null;
+  if (ver === 2) {
+    // ID3v2.2（很老的 iTunes 写的）：帧名 3 个字母、长度 3 个字节，歌词帧叫 ULT
+    while (p + 6 <= d.length) {
+      const id = String.fromCharCode(d[p], d[p + 1], d[p + 2]);
+      if (!/^[A-Z0-9]{3}$/.test(id)) break;
+      const fs = (d[p + 3] << 16) | (d[p + 4] << 8) | d[p + 5];
+      const body = d.subarray(p + 6, p + 6 + fs); p += 6 + fs;
+      if (id === 'ULT' && body.length > 4) { const enc = body[0], text = id3Text(enc, splitId3Text(enc, body.subarray(4))[1]); if (text.trim()) return text; }
+    }
+    return null;
+  }
   while (p + 10 <= d.length) {
     const id = String.fromCharCode(d[p], d[p + 1], d[p + 2], d[p + 3]);
     if (!/^[A-Z0-9]{4}$/.test(id)) break;
@@ -125,6 +151,7 @@ export async function mp4Lyrics(file) {
     if (len === 1) { len = v.getUint32(8) * 2 ** 32 + v.getUint32(12); hdr = 16; } else if (len === 0) len = file.size - pos;
     if (len < hdr) return null;
     if (type === 'moov') {
+      if (len > MAX_TAG) return null;
       const m = await readSlice(file, pos + hdr, pos + len), mv = new DataView(m.buffer, m.byteOffset, m.byteLength);
       const child = (a, b, name) => {
         for (let p = a; p + 8 <= b;) {

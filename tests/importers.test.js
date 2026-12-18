@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDuration, normalizePlaylist, parseSongText, rankArtists } from '../src/core/importers.js';
+import { parseDuration, normalizePlaylist, parseSongText, rankArtists, artistList } from '../src/core/importers.js';
 import { PRESETS, DEFAULT_PRESET, presetOf, formatOf } from '../src/core/presets.js';
 import { demoPlaylist, demoState, demoTone } from '../src/core/demo.js';
 import { autoPack, sideTime } from '../src/core/pack.js';
@@ -110,7 +110,7 @@ test('rankArtists：按首数排，合唱的歌每位歌手都算', () => {
   const mk = (n, ar, at) => ({ n, ar, at });
   const songs = [mk('a', ['甲']), mk('b', ['甲', '乙']), mk('c', ['乙']), mk('d', ['甲']), mk('e', ['丙'])];
   const r = rankArtists(songs, 2);
-  assert.deepEqual(r.count, { 甲: 3, 乙: 2, 丙: 1 });
+  assert.deepEqual({ ...r.count }, { 甲: 3, 乙: 2, 丙: 1 });
   assert.deepEqual(r.top, ['甲', '乙']);
   assert.deepEqual(r.more, ['丙']);
 });
@@ -175,4 +175,86 @@ test('demoTone：生成一段时长正确的 WAV', async () => {
   let peak = 0; for (let i = 44; i < v.byteLength; i += 2) peak = Math.max(peak, Math.abs(v.getInt16(i, true)));
   assert.ok(peak > 1000 && peak < 8000, '有声音，但不大');
   assert.deepEqual(new Uint8Array(await demoTone(1, 7).arrayBuffer()), new Uint8Array(await demoTone(1, 7).arrayBuffer()));
+});
+
+// ---------- 1.1 补的 ----------
+
+test('parseDuration：中文写法、毫秒数', () => {
+  assert.equal(parseDuration('4分29秒'), 269);
+  assert.equal(parseDuration('4m29s'), 269);
+  assert.equal(parseDuration('4\'29"'), 269);
+  assert.equal(parseDuration('90秒'), 90);
+  assert.equal(parseDuration('1小时2分3秒'), 3723);
+  assert.equal(parseDuration(269000), 269, '大到不可能是秒数的数字按毫秒算');
+  assert.equal(parseDuration('269000'), 269);
+  assert.equal(parseDuration(3600), 3600, '一小时的现场录音还是按秒算');
+});
+
+test('artistList：名字里自己带「/」或逗号的歌手不拆开', () => {
+  assert.deepEqual(artistList('AC/DC'), ['AC/DC']);
+  assert.deepEqual(artistList('周杰伦/费玉清'), ['周杰伦', '费玉清']);
+  assert.deepEqual(artistList('Tyler, The Creator, Kali Uchis'), ['Tyler, The Creator', 'Kali Uchis']);
+  assert.deepEqual(artistList(['AC/DC', 'AC/DC', ' ']), ['AC/DC']);
+  assert.deepEqual(artistList({}), []);
+});
+
+test('normalizePlaylist：离谱的 id、超长的名字、毫秒时长都不会出事', () => {
+  const big = { title: 'a', artists: ['b'], id: 1e16 };
+  const r = normalizePlaylist([big, { title: 'c', artists: ['d'], id: 1e16 }, { title: 'x'.repeat(5000), artist: 'constructor', duration: 269000 }]);
+  assert.equal(r.playlist.songs.length, 3);
+  assert.ok(r.playlist.songs.every(s => Number.isSafeInteger(s.id)));
+  assert.equal(new Set(r.playlist.songs.map(s => s.id)).size, 3);
+  assert.equal(r.playlist.songs[2].n.length, 200);
+  assert.equal(r.playlist.songs[2].dt, 269000);
+  assert.deepEqual(r.playlist.songs[2].ar, ['constructor']);
+});
+
+test('parseSongText：两个破折号、全角连字符、不带空格的连字符', () => {
+  const r = parseSongText('晴天 —— 周杰伦\n遇见－孙燕姿\n十年-陈奕迅\n夜曲——周杰伦');
+  assert.deepEqual(r.songs.map(s => [s.title, s.artists[0]]), [['晴天', '周杰伦'], ['遇见', '孙燕姿'], ['十年', '陈奕迅'], ['夜曲', '周杰伦']]);
+  assert.deepEqual(r.skipped, []);
+  // 歌名里自己带连字符的，有空格的那个才是分隔
+  assert.deepEqual(parseSongText('Spider-Man - 某乐队').songs.map(s => [s.title, s.artists[0]]), [['Spider-Man', '某乐队']]);
+});
+
+test('parseSongText：带序号的清单去掉序号，数字开头的歌名不动', () => {
+  const r = parseSongText('1. 晴天 - 周杰伦\n2、遇见 - 孙燕姿\n3 十年 - 陈奕迅 - 黑白灰 - 3:25');
+  assert.deepEqual(r.songs.map(s => s.title), ['晴天', '遇见', '十年']);
+  assert.equal(r.songs[2].album, '黑白灰');
+  assert.equal(r.songs[2].duration, 205);
+  assert.deepEqual(parseSongText('7 Years - Lukas Graham\n21 Guns - Green Day').songs.map(s => s.title), ['7 Years', '21 Guns']);
+});
+
+test('parseSongText：表格里的时长可以是毫秒、可以是「3分46秒」', () => {
+  assert.deepEqual(parseSongText('歌名,歌手,时长\n晴天,周杰伦,269000\n夜曲,周杰伦,3分46秒').songs.map(s => s.duration), [269, 226]);
+  assert.deepEqual(parseSongText('Track Name,Artist Name(s),Album Name,Duration (ms)\nA,B,C,201000').songs,
+    [{ title: 'A', artists: ['B'], album: 'C', duration: 201 }]);
+});
+
+test('parseSongText：一行里塞几万个空格也不会卡住', () => {
+  const t = Date.now();
+  parseSongText('a' + ' '.repeat(200000) + '- b\n' + 'x'.repeat(5000));
+  assert.ok(Date.now() - t < 1000);
+});
+
+test('rankArtists：歌手叫 constructor、__proto__ 也照常数', () => {
+  const r = rankArtists([{ ar: ['constructor'] }, { ar: ['__proto__'] }, { ar: ['constructor'] }]);
+  assert.equal(r.count.constructor, 2);
+  assert.equal(r.count.__proto__, 1);
+  assert.deepEqual(r.top, ['constructor', '__proto__']);
+});
+
+test('normalizePlaylist：没有歌单名时用给的默认名，不会冒出「false」「undefined」', () => {
+  const songs = [{ title: 'a', artist: 'b' }];
+  assert.equal(normalizePlaylist(songs, '').playlist.name, '');
+  assert.equal(normalizePlaylist(songs).playlist.name, '导入的歌单');
+  assert.equal(normalizePlaylist({ songs, name: false }, '默认').playlist.name, '默认');
+  assert.equal(normalizePlaylist({ songs, name: { a: 1 } }, '默认').playlist.name, '默认');
+  assert.equal(normalizePlaylist({ songs, name: '  我的  ' }).playlist.name, '我的');
+  assert.equal(normalizePlaylist([{ title: true, artist: 'b' }, { title: 7, artist: ['c', null, 5] }]).playlist.songs.length, 1, '歌名要是文字或数字');
+});
+
+test('parseSongText：最后一栏只写了「24h」「3m」的是专辑名，不是时长', () => {
+  const { songs } = parseSongText('歌一 - 歌手甲 - 24h\n歌二 - 歌手甲 - 3M\n歌三 - 歌手甲 - 专辑 - 3m20s\n歌四 - 歌手甲 - 5min');
+  assert.deepEqual(songs.map(s => [s.album, s.duration]), [['24h', 0], ['3M', 0], ['专辑', 200], ['', 300]]);
 });

@@ -47,3 +47,11 @@ test('没有时间戳：当成纯文本，不同步', () => {
   assert.equal(r.synced, false);
   assert.deepEqual(r.lines, [{ t: null, text: '第一句', sub: '' }, { t: null, text: '第二句', sub: '' }]);
 });
+
+test('坏掉的歌词文件：一行里塞几万个时间戳也不会把内存吃光', () => {
+  const r = parseLrc('[00:01]'.repeat(20000) + '歌词\n' + '[00:01]翻译翻译翻译翻译\n'.repeat(20000));
+  assert.equal(r.synced, true);
+  assert.ok(r.lines.length <= 5000);
+  assert.ok(r.lines.every(l => l.text.length <= 400 && l.sub.length <= 820));
+  assert.ok(JSON.stringify(r).length < 2e6);
+});

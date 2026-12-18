@@ -6,16 +6,19 @@ export const canPickDirectory = () => typeof window !== 'undefined' && typeof wi
 /**
  * 走一遍文件夹，返回 [{ name, path, file }]。path 以文件夹自己的名字开头，用「/」分隔。
  * wanted(name) 为真的文件才取；onProgress(done, total) 每 500 个文件回调一次。
+ * 最多往下走 maxDepth 层，名字以「.」开头的文件夹（.Trash、.git 这类）不进去；某个子文件夹读不了就跳过它，不影响别的。
  */
-export async function walkDirectory(root, wanted = () => true, onProgress) {
+export async function walkDirectory(root, wanted = () => true, onProgress, maxDepth = 12) {
   const jobs = [];
-  async function walk(dir, prefix) {
-    for await (const [name, h] of dir.entries()) {
-      if (h.kind === 'directory') await walk(h, prefix + name + '/');
-      else if (wanted(name)) jobs.push({ h, name, path: prefix + name });
-    }
+  async function walk(dir, prefix, depth) {
+    try {
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind === 'directory') { if (depth < maxDepth && !name.startsWith('.')) await walk(h, prefix + name + '/', depth + 1); }
+        else if (wanted(name)) jobs.push({ h, name, path: prefix + name });
+      }
+    } catch (e) { if (depth === 0) throw e; }
   }
-  await walk(root, (root.name || 'folder') + '/');
+  await walk(root, (root.name || 'folder') + '/', 0);
   const out = new Array(jobs.length);
   let next = 0, done = 0;
   await Promise.all(Array.from({ length: Math.min(16, jobs.length) }, async () => {

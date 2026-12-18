@@ -10,8 +10,32 @@ export const nz = t => String(t).normalize('NFKC').toLowerCase().replace(/[\s\p{
 /** 去掉开头的曲目号：「08. 」「07_」「03.发如雪」「09 - 龙卷风」「[2]04_」。 */
 export const stripNo = t => t.replace(/^\s*(?:\[\d{1,2}\]\s*)?\d{1,3}\s*(?:[.\-_、)]\s*|\s+)(?=\S)/, '');
 
+/**
+ * 只去掉“肯定是曲目号”的开头：后面跟着标点的（「08. 」「07_」「[2]04_」），或者补了零的（「07 飞机场」）。
+ * 「7 Years」「21 Guns」这种光是数字加空格的不动：它更可能是歌名。
+ */
+export const stripNoStrong = t => t.replace(/^\s*(?:\[\d{1,2}\]\s*)?(?:\d{1,3}\s*[.\-_、)]\s*|0\d{1,2}\s+)(?=\S)/, '');
+
+/**
+ * 文件夹里的歌用的：去掉开头的曲目号。numbered 表示这个文件夹里大多数文件都带曲目号，
+ * 这时「12 简单爱」的 12 也去掉；否则只去掉肯定是曲目号的写法。「1-01 我会想念你」是碟号加曲目号，一起去掉。
+ */
+export function stripTrackNo(t, numbered) {
+  const disc = t.match(/^\s*\d{1,2}-\d{1,3}(?:[.\-_、)]\s*|\s+)(?=\S)/);
+  if (disc && (numbered || /^\s*\d{1,2}-0\d/.test(t))) return t.slice(disc[0].length);
+  return (numbered ? stripNo : stripNoStrong)(t);
+}
+
+/** 开头像不像曲目号（和 stripNo 认的写法一样）。 */
+export const hasNo = t => /^\s*(?:\[\d{1,2}\]\s*)?\d{1,3}\s*(?:[.\-_、)]\s*|\s+)(?=\S)/.test(t);
+
 /** 去掉下载站加的尾巴：「-1ad1690e72fc」「_hires」「(Hi-Res)」。 */
-export const stripJunk = t => t.replace(/-[0-9a-f]{12}$/i, '').replace(/[\s_-]*[(（\[]?hi-?res[)）\]]?$/i, '').trim();
+export const stripJunk = t => {
+  t = t.replace(/-[0-9a-f]{12}$/i, '').trimEnd();
+  const m = t.match(/[(（\[]?hi-?res[)）\]]?$/i);      // 先找到尾巴再往前收空白，名字很长时也不会卡住
+  if (m) t = t.slice(0, m.index).replace(/[\s_-]+$/, '');
+  return t.trim();
+};
 
 /** 去掉版本后缀：「(Live)」「（粤语版）」「live」。只在找不到同名原版时才用。 */
 export const stripVer = t => t.replace(/\s*[(（\[【][^)）\]】]*[)）\]】]/g, ' ').replace(/\s*live$/i, '').trim();

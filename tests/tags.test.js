@@ -114,3 +114,32 @@ test('decodeText：UTF-8、带 BOM 的 UTF-8 / UTF-16、GBK 都认', () => {
   assert.equal(decodeText(Uint8Array.of(0xFE, 0xFF, 0x66, 0x74, 0x59, 0x29)), '晴天');
   assert.equal(decodeText(Uint8Array.of(0xC7, 0xE7, 0xCC, 0xEC)), '晴天');   // GBK
 });
+
+// ---------- 1.1 补的 ----------
+
+test('id3Lyrics：声明成 Latin-1、实际是 GBK 的中文歌词', async () => {
+  const gbk = Uint8Array.of(0x5B, 0x30, 0x30, 0x3A, 0x30, 0x31, 0x5D, 0xC7, 0xE7, 0xCC, 0xEC);   // [00:01]晴天
+  assert.equal(await id3Lyrics(file(id3(3, [['USLT', cat(Uint8Array.of(0), ascii('chi'), Uint8Array.of(0), gbk)]]))), '[00:01]晴天');
+  // 真的是西文的不动
+  const latin = Uint8Array.from('Voilà la chanson du café, la la la', c => c.charCodeAt(0));
+  assert.equal(await id3Lyrics(file(id3(3, [['USLT', cat(Uint8Array.of(0), ascii('fra'), Uint8Array.of(0), latin)]]))), 'Voilà la chanson du café, la la la');
+});
+
+test('id3Lyrics：ID3v2.2 的 ULT 帧', async () => {
+  const body = cat(Uint8Array.of(0), ascii('eng'), Uint8Array.of(0), ascii('old itunes lyrics'));
+  const frame = cat(ascii('ULT'), Uint8Array.of(0, 0, body.length), body);
+  const tag = cat(ascii('ID3'), Uint8Array.of(2, 0, 0, 0, 0, 0, frame.length), frame);
+  assert.equal(await id3Lyrics(file(tag)), 'old itunes lyrics');
+});
+
+test('写坏的、被截断的文件：读不到就返回空，不抛错', async () => {
+  const cut = flac([[0, streamInfo(44100, 441000)], [4, vorbis(['DATE=2019', 'LYRICS=歌词'])]]).subarray(0, 60);
+  assert.equal((await flacInfo(file(cut))).dur, 10);
+  assert.equal(await flacLyrics(file(cut)), null);
+  const liar = flac([[0, streamInfo(44100, 441000)], [4, cat(u32le(4), ascii('test'), u32le(9999), u32le(50))]]);   // 说有 9999 条注释，其实没有
+  assert.equal((await flacInfo(file(liar))).dur, 10);
+  assert.equal(await flacLyrics(file(liar)), null);
+  assert.equal(await flacInfo(file(new Uint8Array(0))), null);
+  assert.equal(await id3Lyrics(file(new Uint8Array(0))), null);
+  assert.equal(await mp4Lyrics(file(new Uint8Array(0))), null);
+});

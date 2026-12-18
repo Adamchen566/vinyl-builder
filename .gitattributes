@@ -1,0 +1,4 @@
+# 所有文本文件在仓库里和工作区里都用 LF：构建出来的页面每个字节都要一样，发布文件的 sha256 才对得上
+* text=auto eol=lf
+*.png binary
+*.jpg binary

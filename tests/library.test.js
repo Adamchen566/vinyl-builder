@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createMatcher, mergeLocal, folderTitle, albumOf, folderArtistName, scanFolders, flatArtists, splitArtists,
-  createLooseIndex, groupArtistFiles, buildFolderSongs, UNSORTED } from '../src/core/library.js';
+import { createMatcher, mergeLocal, folderTitle, legacyFolderTitle, albumOf, folderArtistName, hasName, scanFolders, flatArtists, splitArtists,
+  createLooseIndex, groupArtistFiles, buildFolderSongs, dedupeSongIds, sortIntoArtists, UNSORTED } from '../src/core/library.js';
 import { hashId, nz } from '../src/core/text.js';
 
 // 测试里的文件只需要名字和路径
@@ -261,4 +261,169 @@ test('buildFolderSongs：这次读不到时长时，沿用上次记下的', () =
   const { songs } = buildFolderSongs('陶喆', g, old);
   assert.equal(songs[0].meta.dt, 183000);
   assert.equal(songs[0].meta.year, 2001);
+});
+
+// ---------- 1.1 补的 ----------
+
+test('matcher：歌名自己带「 - 」的也对得上', () => {
+  const m = createMatcher([{ id: 1, n: 'Yesterday - Remastered 2009', ar: ['The Beatles'] }, { id: 2, n: 'City of Stars - From La La Land', ar: ['Ryan Gosling', 'Emma Stone'] }]);
+  const of = p => m.matchAudio(E(p)).songs.map(s => s.id);
+  assert.deepEqual(of('Music/The Beatles - Yesterday - Remastered 2009.mp3'), [1]);
+  assert.deepEqual(of('Music/Yesterday - Remastered 2009 - The Beatles.mp3'), [1]);
+  assert.deepEqual(of('Music/Ryan Gosling,Emma Stone - City of Stars - From La La Land.mp3'), [2]);
+  assert.deepEqual(of('Music/别人 - Yesterday - Remastered 2009.mp3'), []);
+});
+
+test('macOS 的「._歌名.mp3」不是音频，哪里都不算', () => {
+  assert.equal(M.matchAudio(E('Music/周杰伦/._晴天.mp3')), null);
+  assert.equal(scanFolders(['Music/周杰伦/._晴天.mp3', 'Music/周杰伦/晴天.mp3'].map(E)).artistDirs[0].files.length, 1);
+  assert.equal(groupArtistFiles('周杰伦', [{ f: E('Music/周杰伦/._晴天.mp3'), art: '周杰伦' }]).size, 0);
+});
+
+test('folderTitle：歌名开头、结尾的数字和短字母不再被削掉', () => {
+  assert.equal(folderTitle('7 Years', 'Lukas Graham'), '7 Years');
+  assert.equal(folderTitle('05. 7 Years', 'Lukas Graham'), '7 Years');
+  assert.equal(folderTitle('Lukas Graham - 7 Years', 'Lukas Graham'), '7 Years');
+  assert.equal(folderTitle('21 Guns', 'Green Day'), '21 Guns');
+  assert.equal(folderTitle('2 Become 1', 'Spice Girls'), '2 Become 1');
+  assert.equal(folderTitle('恋爱 ING', '五月天'), '恋爱 ING');
+  assert.equal(folderTitle('爱你 3000', '某某'), '爱你 3000');
+  assert.equal(folderTitle('12 简单爱', '周杰伦', true), '简单爱', '文件夹里都带曲目号时，12 是曲目号');
+  assert.equal(folderTitle('12 简单爱', '周杰伦'), '12 简单爱');
+  assert.equal(folderTitle('2-10 认输', '张震岳', true), '认输');
+  // 1.0 版的算法原样留着，用来找回旧记录
+  assert.equal(legacyFolderTitle('05. 7 Years', 'Lukas Graham'), 'Years');
+  assert.equal(legacyFolderTitle('恋爱 ING', '五月天'), '恋爱');
+  assert.equal(legacyFolderTitle('01. 爱很简单', '陶喆'), '爱很简单');
+});
+
+test('hasName：名字要完整出现才算', () => {
+  assert.equal(hasName('Ed Sheeran', 'S.H.E'), false);
+  assert.equal(hasName('S.H.E', 'S.H.E'), true);
+  assert.equal(hasName('S.H.E 精选', 'she'), true);
+  assert.equal(hasName('Sirius', 'IU'), false);
+  assert.equal(hasName('王菲菲', '王菲'), false);
+  assert.equal(hasName('王菲 精选', '王菲'), true);
+  assert.equal(hasName('周杰伦精选', '周杰伦'), true, '歌手名后面直接跟「精选」这类词也算');
+  assert.equal(hasName('2003-周杰伦-叶惠美', '周杰伦'), true);
+  assert.equal(hasName('Coldplay精选', 'coldplay'), true, '英文挨着中文算隔开了');
+  assert.equal(hasName('G.E.M. 邓紫棋', 'G.E.M.邓紫棋'), true);
+  assert.equal(hasName('周', '周'), false, '一个字的不认');
+});
+
+test('folderArtistName：短名字不会被认进别的歌手的文件夹', () => {
+  assert.equal(folderArtistName('Ed Sheeran', ['S.H.E']), 'Ed Sheeran');
+  assert.equal(folderArtistName('Sirius', ['IU']), 'Sirius');
+  assert.equal(folderArtistName('王菲菲', ['王菲']), '王菲菲');
+  assert.equal(folderArtistName('周杰伦 范特西', ['周杰伦']), '周杰伦');
+  assert.equal(folderArtistName('S.H.E', ['S.H.E', 'Ed Sheeran']), 'S.H.E');
+});
+
+test('createLooseIndex：按文件夹名找的时候，名字也要完整出现', () => {
+  const files = ['Music/S.H.E - 中国话.mp3', 'Music/x/Ed Sheeran/01. Eraser.flac', 'Music/x/S.H.E 精选/01. Super Star.mp3'].map(E);
+  const idx = createLooseIndex();
+  idx.add(files, flatArtists(files.slice(0, 1)).byPath);
+  assert.deepEqual(idx.find('S.H.E', true).map(c => c.f.path), ['Music/S.H.E - 中国话.mp3', 'Music/x/S.H.E 精选/01. Super Star.mp3']);
+});
+
+test('flatArtists：上次猜出来的歌手名只统一写法，不影响判断顺序', () => {
+  const files = ['Music/晴天 - jay chou.mp3', 'Music/夜曲 - jay chou.mp3', 'Music/遇见 - 孙燕姿.mp3'].map(E);
+  // 上次猜反了，把歌名当成了歌手；这次不能跟着错
+  const r = flatArtists(files, [], ['晴天', '夜曲', '遇见', 'Jay Chou']);
+  assert.equal(r.artistFirst, false);
+  assert.deepEqual(r.byPath.get('Music/晴天 - jay chou.mp3'), ['Jay Chou'], '写法照上次的统一');
+  // 确定是歌手的名字才参与判断
+  assert.equal(flatArtists(['Music/晴天 - 周杰伦.mp3', 'Music/遇见 - 孙燕姿.mp3'].map(E), ['孙燕姿']).artistFirst, false);
+});
+
+test('sortIntoArtists：歌手文件夹和散放的文件各归各位', () => {
+  const files = ['Music/G.E.M. 邓紫棋/01. 泡沫.mp3', 'Music/G.E.M. 邓紫棋/02. 光年之外.mp3', 'Music/G.E.M. 邓紫棋/03. 句号.mp3', 'Music/小歌手/孤曲.mp3',
+    'Music/孙燕姿 - 遇见.mp3', 'Music/没写歌手.mp3', 'Music/G.E.M. 邓紫棋/cover.jpg'].map(E);
+  const r = sortIntoArtists(files, ['G.E.M.邓紫棋']);
+  assert.deepEqual([...r.dirArtists.keys()], ['G.E.M.邓紫棋', '小歌手'], '文件夹名统一成歌单里的写法');
+  assert.deepEqual(r.major, ['G.E.M.邓紫棋']);
+  assert.deepEqual([...r.flat.counts.keys()], ['孙燕姿', UNSORTED]);
+  assert.equal(r.covers.size, 1);
+});
+
+test('groupArtistFiles：文件夹里大多带曲目号才把开头的数字当曲目号', () => {
+  const album = groupArtistFiles('Green Day', cands('Green Day', ['Music/Green Day/专辑/01 Song A.mp3', 'Music/Green Day/专辑/02 Song B.mp3', 'Music/Green Day/专辑/12 Song C.mp3']));
+  assert.deepEqual([...album.values()].map(c => c[0].title), ['Song A', 'Song B', 'Song C']);
+  const singles = groupArtistFiles('Green Day', cands('Green Day', ['Music/Green Day/21 Guns.mp3', 'Music/Green Day/Holiday.mp3', 'Music/Green Day/Basket Case.mp3']));
+  assert.deepEqual([...singles.values()].map(c => c[0].title), ['21 Guns', 'Holiday', 'Basket Case']);
+  assert.equal(singles.get(nz('21 Guns'))[0].legacyKey, nz('Guns'), '记下 1.0 版会算出的曲名');
+  assert.equal(album.get(nz('Song A'))[0].legacyKey, null);
+});
+
+test('groupArtistFiles：歌单里已经有的歌，文件交给调用的人去挂', () => {
+  const hits = new Map();
+  const g = groupArtistFiles('陶喆', cands('陶喆', ['Music/陶喆/2005-太平盛世/03. 谁的奥斯卡 Whose Oscar.flac', 'Music/陶喆/陶喆-爱很简单.mp3', 'Music/陶喆/02. 普通朋友.ape']),
+    new Set([nz('谁的奥斯卡'), nz('爱很简单')]), hits);
+  assert.deepEqual([...g.keys()], ['普通朋友']);
+  assert.deepEqual([...hits.keys()], ['谁的奥斯卡', '爱很简单']);
+  assert.deepEqual(hits.get('谁的奥斯卡').map(c => [c.path, c.ext, c.playable]), [['Music/陶喆/2005-太平盛世/03. 谁的奥斯卡 Whose Oscar.flac', 'flac', true]]);
+});
+
+test('groupArtistFiles：第二张碟的歌排在第一张后面', () => {
+  const g = groupArtistFiles('陶喆', cands('陶喆', ['Music/陶喆/精选/CD1/01. a.mp3', 'Music/陶喆/精选/CD2/01. b.mp3', 'Music/陶喆/精选/Disc 3/02. c.mp3',
+    'Music/陶喆/正传/1-02 d.mp3', 'Music/陶喆/正传/2-02 e.mp3']));
+  assert.deepEqual([...g.values()].map(c => [c[0].title, c[0].no, c[0].al]), [['a', 1, '精选'], ['b', 1001, '精选'], ['c', 2002, '精选'], ['d', 2, '正传'], ['e', 1002, '正传']]);
+});
+
+test('buildFolderSongs：文件按什么顺序读进来，结果都一样', () => {
+  const paths = ['Music/陶喆/专辑B/01. 小镇姑娘.flac', 'Music/陶喆/专辑A/01. 小镇姑娘.flac', 'Music/陶喆/专辑C/01. 小镇姑娘.flac'];
+  const durs = { [paths[0]]: 301, [paths[1]]: 240, [paths[2]]: 241 };
+  const run = order => buildFolderSongs('陶喆', withDur(groupArtistFiles('陶喆', cands('陶喆', order)), durs)).songs.map(s => [s.meta.id, s.meta.n, s.local.path]);
+  const expect = [[hashId('陶喆:小镇姑娘'), '小镇姑娘', paths[1]], [hashId('陶喆:小镇姑娘#301'), '小镇姑娘（另一版本 5:01）', paths[0]]];
+  assert.deepEqual(run(paths), expect);
+  assert.deepEqual(run(paths.slice().reverse()), expect);
+  assert.deepEqual(run([paths[2], paths[0], paths[1]]), expect);
+});
+
+test('buildFolderSongs：「另一版本」读出来的时长差一点点，还是原来的 id', () => {
+  const paths = ['Music/陶喆/专辑A/01. 小镇姑娘.flac', 'Music/陶喆/专辑B/01. 小镇姑娘.flac'];
+  const old = { [hashId('陶喆:小镇姑娘#300')]: { id: hashId('陶喆:小镇姑娘#300'), dt: 300470, local: 1 } };
+  const g = withDur(groupArtistFiles('陶喆', cands('陶喆', paths)), { [paths[0]]: 240, [paths[1]]: 300.5 });
+  assert.equal(buildFolderSongs('陶喆', g, old).songs[1].meta.id, hashId('陶喆:小镇姑娘#300'));
+  const g2 = withDur(groupArtistFiles('陶喆', cands('陶喆', paths)), { [paths[0]]: 240, [paths[1]]: 300.5 });
+  assert.equal(buildFolderSongs('陶喆', g2, {}).songs[1].meta.id, hashId('陶喆:小镇姑娘#301'), '没有旧记录时按现在的时长算');
+});
+
+test('buildFolderSongs：曲名和 1.0 版不一样的歌，带上当时的 id', () => {
+  const g = withDur(groupArtistFiles('Green Day', cands('Green Day', ['Music/Green Day/21 Guns.mp3', 'Music/Green Day/Holiday.mp3', 'Music/Green Day/c.mp3'])), {});
+  const { songs } = buildFolderSongs('Green Day', g);
+  assert.deepEqual(songs.map(s => [s.meta.n, s.legacyIds]), [['21 Guns', [hashId('greenday:guns')]], ['Holiday', []], ['c', []]]);
+  assert.equal(songs[0].sig, 'greenday:21guns');
+});
+
+test('buildFolderSongs：没列出来的歌里，读不到时长的单独数', () => {
+  const g = withDur(groupArtistFiles('陶喆', cands('陶喆', ['Music/陶喆/a.ape', 'Music/陶喆/b.dsf', 'Music/陶喆/c.mp3', 'Music/陶喆/d.mp3'])), { 'Music/陶喆/c.mp3': 0 });
+  const r = buildFolderSongs('陶喆', g);
+  assert.equal(r.skipped, 3);
+  assert.equal(r.unreadable, 1);
+});
+
+test('dedupeSongIds：两首不同的歌撞了 id，错开；结果和顺序无关', () => {
+  const mk = (id, sig) => ({ meta: { id }, sig });
+  const a = [mk(-5, 'a:歌一'), mk(-5, 'b:歌二'), mk(-6, 'c:歌三'), mk(-9, 'd:歌四')];
+  assert.equal(dedupeSongIds(a, new Set([-9])), 2);
+  assert.equal(a[0].meta.id, -5, '排在前面的保留原来的 id');
+  assert.notEqual(a[1].meta.id, -5);
+  assert.equal(a[2].meta.id, -6);
+  assert.notEqual(a[3].meta.id, -9, '歌单里的歌占着的 id 要让开');
+  assert.equal(new Set(a.map(x => x.meta.id)).size, 4);
+  const b = [mk(-6, 'c:歌三'), mk(-5, 'b:歌二'), mk(-9, 'd:歌四'), mk(-5, 'a:歌一')];
+  dedupeSongIds(b, new Set([-9]));
+  assert.deepEqual(b.map(x => x.meta.id), [a[2].meta.id, a[1].meta.id, a[3].meta.id, a[0].meta.id]);
+});
+
+test('hasName：名字后面紧跟「音乐」「合辑」、年份、hires 这些也算', () => {
+  assert.equal(hasName('张学友音乐', '张学友'), true);
+  assert.equal(hasName('陈奕迅合辑', '陈奕迅'), true);
+  assert.equal(hasName('TaylorSwift1989', 'Taylor Swift'), true);
+  assert.equal(hasName('ColdplayHires', 'Coldplay'), true);
+  assert.equal(hasName('Maroon5', 'Maroon'), false);
+  assert.equal(hasName('blink19822', 'blink'), false);
+  assert.equal(hasName('王菲菲', '王菲'), false);
+  assert.equal(folderArtistName('张学友音乐', ['张学友']), '张学友');
 });
